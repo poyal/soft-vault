@@ -4,6 +4,8 @@ Windows x64 설치 EXE와 Apple Silicon Mac DMG를 배포한다. 내부 ZIP은 �
 
 ## 1. 후보와 출처
 
+`0.3.7`은 Windows와 Mac의 내장 mpv를 교체하고 백업·파일 작업·업데이트 복구·앱 잠금을 보강한 보안 업데이트다. [변경 안내](releases/v0.3.7/README.md) · [검증 기록](releases/v0.3.7/VERIFICATION.md)
+
 `0.3.6`은 macOS의 반복 종료 요청을 수정한 패치입니다. [변경 안내](releases/v0.3.6/README.md) · [검증 기록](releases/v0.3.6/VERIFICATION.md)
 
 `0.3.5`는 Windows x64와 Apple Silicon Mac에서 탐색·종료 회귀, 설치 파일 및 기존 공개키를 이용한 업데이트 검증을 마쳤다. [검증 기록](releases/v0.3.5/VERIFICATION.md)과 [변경 안내](releases/v0.3.5/README.md)를 참고한다.
@@ -99,7 +101,7 @@ bash scripts/package-dmg-macos.sh
 bash scripts/verify-dmg-macos.sh "$PWD/build/package/SoftVault-0.2.0-macOS-arm64.dmg" "$PWD/.tools/fixtures/trailer.mp4"
 ```
 
-동일 코덱 fixture 묶음을 `.tools/fixtures/codecs`에 먼저 준비한다. `prepare-media-macos.sh`는 고정 공급처 커밋의 ZIP 체크섬을 검사한다. 공급처 경로 이름은 v8.0이지만 실제 바이너리가 보고하는 FFmpeg 버전은 7.0이다.
+동일 코덱 fixture 묶음을 `.tools/fixtures/codecs`에 먼저 준비한다. `prepare-media-macos.sh`는 FFmpeg·ffprobe 9.1의 Apple Silicon ZIP 두 개와 IINA 1.5.2 DMG의 SHA-256을 각각 대조한다. IINA의 앱 서명을 확인한 뒤 libmpv와 연결된 라이브러리만 프로젝트의 로컬 CocoaPods 프레임워크에 담는다. 새 체크아웃에서는 CocoaPods 실행 전에 이 준비 단계를 마친다.
 
 패키지는 새 임시 staging 폴더에서 만들며 `.app/Contents/MacOS/tools`에 FFmpeg·ffprobe를 포함한다. 파일별 manifest, 라이선스, 설치 안내를 ZIP에 넣는다. 로컬 서명은 무결성 검사 목적이며 Apple Developer ID 서명·공증과 다르다. 설치 검사는 새 폴더에 압축을 풀어 해시와 서명을 검사한 뒤 개발 도구를 제외한 PATH에서 임시 데이터로 실행한다. 일반 사용자의 Gatekeeper 첫 실행 확인과 실제 HDR 출력 측정을 대신하지 않는다.
 
@@ -131,7 +133,7 @@ prepare_update는 플랫폼별 `.svupdate`를 만들고 그 URL·크기·SHA-256
 
 초기 개인키는 Git에서 제외된 `build/update-keys/private.key`에 생성했다. 배포 담당자는 빌드 폴더를 정리하기 전에 이 파일을 안전한 별도 저장소에 백업하고 CI 비밀로 제공해야 한다. 공개키는 `assets/update-config.json`에 포함한다. 배포 후 키를 임의로 재생성하면 기존 앱이 새 업데이트를 검증하지 못한다. 개인키를 릴리즈나 Git에 포함하지 않는다.
 
-복구 사본은 앱 데이터의 `updates/database-backup`, 이전 앱은 설치 폴더 옆 `.previous` 폴더에 남는다. 복구 사본에는 잠금 DB도 포함되므로 카탈로그 내보내기와 달리 외부 공유하지 않는다. 읽기 전용 설치 위치에서는 수동 설치를 사용한다.
+복구 기록의 `transaction`이 이번 작업을 식별한다. DB 보호 사본은 앱 데이터의 `updates/database-<transaction>`, 이전 앱은 설치 폴더 옆 `<설치 폴더>.update-<transaction>/previous`에 남는다. 복구 전 카탈로그·잠금 DB와 WAL 사본의 해시를 확인한다. 구버전의 미완료 기록이나 손상된 복구 자료를 발견하면 설정에 표시하며 수동으로 설치 사본을 확인할 수 있다. 읽기 전용 설치 위치에서는 수동 설치를 사용한다.
 
 도우미 검사(Windows):
 
@@ -141,7 +143,7 @@ prepare_update는 플랫폼별 `.svupdate`를 만들고 그 URL·크기·SHA-256
 & .tools/flutter/bin/dart.bat run tool/update_helper_smoke.dart
 ```
 
-이 검사는 격리된 테스트 앱으로 교체와 실패 복원을 확인한다. 실제 배포본의 UI·코덱·DB 이전 검증 및 Mac에서의 번들 교체 검증을 대체하지 않는다. 교체 중 전원 차단으로 원래 실행 경로가 사라진 경우 `updates`의 도우미를 통한 복구 또는 `.previous` 복원으로 실행 경로를 먼저 복구해야 한다.
+이 검사는 격리된 테스트 앱으로 교체, 중단된 완료 기록, 손상된 DB 사본과 실패 복원을 확인한다. 원래 실행 경로가 사라졌다면 복구 기록에 해당하는 이전 앱과 보호 사본을 먼저 확인한다. 구버전은 설치 폴더 옆 `.previous`와 `updates/database-backup`을 사용했다.
 
 ## 설정 개편과 크기 변경 성능 검사
 

@@ -1,6 +1,6 @@
 # Soft Vault 문서 안내
 
-Soft Vault의 구현·검증·배포 절차를 정리한다. 요구사항과 사용자 결정은 [계획서](../plan.md), 설치와 기본 사용법은 [루트 README](../README.md)를 기준으로 한다. 마지막 갱신일은 2026-11-24이다.
+Soft Vault의 구현·검증·배포 절차를 정리한다. 요구사항과 사용자 결정은 [계획서](../plan.md), 설치와 기본 사용법은 [루트 README](../README.md)를 기준으로 한다. 마지막 갱신일은 2026-12-01이다.
 
 ## 작업별 입구
 
@@ -18,6 +18,8 @@ Soft Vault의 구현·검증·배포 절차를 정리한다. 요구사항과 사
 | 새 후보 기록 만들기 | [검증 기록 템플릿](templates/verification.md), [사용자 릴리즈 노트 템플릿](templates/release-notes.md) |
 
 ## 현재 확인된 범위
+
+- `0.3.7`은 Windows·Mac 재생 라이브러리를 교체하고 백업과 업데이트 복구를 보강했습니다. [변경 안내](releases/v0.3.7/README.md) · [검증 기록](releases/v0.3.7/VERIFICATION.md)
 
 - `0.3.6`은 Mac에서 종료 요청이 겹칠 때 이어보기 저장과 재생기 해제를 완료하도록 수정했습니다. [변경 안내](releases/v0.3.6/README.md) · [설치·배포 검증](releases/v0.3.6/VERIFICATION.md)
 
