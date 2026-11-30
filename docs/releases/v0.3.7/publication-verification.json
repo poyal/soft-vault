@@ -1,0 +1,61 @@
+{
+  "verifiedAtUTC": "2026-11-30T23:28:07.4949540Z",
+  "url": "https://github.com/poyal/soft-vault/releases/tag/v0.3.7",
+  "publishedAtUTC": "2026-11-30T23:27:40Z",
+  "tag": "v0.3.7",
+  "tagCommit": "6f0a6a094dcaa6a0da0d98d54378ba9890cf1b75",
+  "productSourceCommit": "1ad99806d51e3f395c341a6cf80e93dd30e4873f",
+  "latest": true,
+  "unauthenticated": true,
+  "matchedDraftDownloads": true,
+  "assets": [
+    {
+      "name": "SoftVault-0.3.7-Windows-x64-Setup.exe",
+      "size": 117585897,
+      "sha256": "df6e2b3457391a10e337c8dd9ef33bf285d10bc1496748b01361ce81deb77c8d",
+      "passed": true
+    },
+    {
+      "name": "SoftVault-0.3.7-Windows-x64-Setup.exe.sha256",
+      "size": 105,
+      "sha256": "acc56ee7e2ec0110f0f7f067c9b937d02b42571b7d84125ceebd715606430e21",
+      "passed": true
+    },
+    {
+      "name": "SoftVault-0.3.7-macOS-arm64.dmg",
+      "size": 142892982,
+      "sha256": "d2f9691283233a4933b86fd51cf464304d6048ced803099b8acf602aef0a3b7b",
+      "passed": true
+    },
+    {
+      "name": "SoftVault-0.3.7-macOS-arm64.dmg.sha256",
+      "size": 98,
+      "sha256": "7f284e1b4e8d6b7a89962a2a1a357bb124e5c85f0e928f2dc97e0aa3fef570fa",
+      "passed": true
+    },
+    {
+      "name": "SoftVault-Windows.svupdate",
+      "size": 159534773,
+      "sha256": "2bfc9030a488a152fa6ed78795d46a7fb6d1c9565395bf8a22834e8e25861528",
+      "passed": true
+    },
+    {
+      "name": "SoftVault-macOS-arm64.svupdate",
+      "size": 131856492,
+      "sha256": "413ab85a76a9a8c1a2ac551f34c24598be15f3d3a32a4889c21cca2706468999",
+      "passed": true
+    },
+    {
+      "name": "update.json",
+      "size": 447,
+      "sha256": "0264c46e83c40516cb9f3973699f82c51ad2a78e031847ab6e4f05476f937c93",
+      "passed": true
+    },
+    {
+      "name": "update.json.sig",
+      "size": 88,
+      "sha256": "a8a65c07154aa5a6f523f149849518b236c954906d5b8d5dd2945cc994fdaf14",
+      "passed": true
+    }
+  ]
+}
