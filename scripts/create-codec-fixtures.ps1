@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$ffmpeg = Join-Path $repoRoot '.tools/ffmpeg/extracted/ffmpeg-9.0.2-essentials_build/bin/ffmpeg.exe'
+$ffmpeg = Join-Path $repoRoot '.tools/ffmpeg/extracted/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe'
 $fixtures = Join-Path $repoRoot '.tools/fixtures/codecs'
 New-Item -ItemType Directory -Force -Path $fixtures | Out-Null
 $cases = @(

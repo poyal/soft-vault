@@ -2,12 +2,41 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'bounded_file.dart';
 
 class MetadataActorImage {
   final String name, imageUrl, previousImage;
   Uint8List? bytes;
   String? error;
   MetadataActorImage(this.name, this.imageUrl, this.previousImage);
+}
+
+bool isPublicImageAddress(InternetAddress address) {
+  final b = address.rawAddress;
+  if (address.isLoopback || address.isLinkLocal || address.isMulticast)
+    return false;
+  if (address.type == InternetAddressType.IPv4) {
+    return !(b[0] == 0 ||
+        b[0] == 10 ||
+        b[0] == 127 ||
+        b[0] >= 224 ||
+        (b[0] == 100 && b[1] >= 64 && b[1] <= 127) ||
+        (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+        (b[0] == 192 &&
+            (b[1] == 168 ||
+                (b[1] == 0 && (b[2] == 0 || b[2] == 2)) ||
+                (b[1] == 88 && b[2] == 99))) ||
+        (b[0] == 198 &&
+            (b[1] == 18 || b[1] == 19 || (b[1] == 51 && b[2] == 100))) ||
+        (b[0] == 203 && b[1] == 0 && b[2] == 113));
+  }
+  // Global unicast, excluding special assignments, documentation and transition relays.
+  return b[0] & 0xe0 == 0x20 &&
+      !(b[0] == 0x20 &&
+          b[1] == 0x01 &&
+          (b[2] < 2 || (b[2] == 0x0d && b[3] == 0xb8))) &&
+      !(b[0] == 0x20 && b[1] == 0x02) &&
+      !(b[0] == 0x3f && b[1] == 0xff && b[2] < 0x10);
 }
 
 /// Downloads only public HTTPS images; redirects receive the same validation.
@@ -26,21 +55,7 @@ Future<Uint8List> downloadActorImage(String url) async {
           throw const FormatException('공개 HTTPS 이미지 주소가 필요합니다.');
         }
         final addresses = await InternetAddress.lookup(uri.host);
-        if (addresses.isEmpty ||
-            addresses.any((a) {
-              final b = a.rawAddress;
-              if (a.isLoopback || a.isLinkLocal || a.isMulticast) return true;
-              if (a.type == InternetAddressType.IPv4) {
-                return b[0] == 0 ||
-                    b[0] == 10 ||
-                    b[0] == 127 ||
-                    b[0] >= 224 ||
-                    (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
-                    (b[0] == 192 && b[1] == 168) ||
-                    (b[0] == 100 && b[1] >= 64 && b[1] <= 127);
-              }
-              return b[0] & 0xe0 != 0x20;
-            }))
+        if (addresses.isEmpty || !addresses.every(isPublicImageAddress))
           throw const FormatException('공개 인터넷 이미지 주소만 사용할 수 있습니다.');
         // A custom factory must establish TLS itself. Lookup results retain the
         // original hostname for SNI and certificate validation while pinning IPs.
@@ -111,3 +126,6 @@ Future<Uint8List> validateActorImage(Uint8List bytes) async {
     buffer.dispose();
   }
 }
+
+Future<Uint8List> readLocalImage(String path) async =>
+    validateActorImage(await readBoundedFile(File(path), 10 * 1024 * 1024));

@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:convert';
+import 'bounded_file.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:file_selector/file_selector.dart';
@@ -380,8 +382,11 @@ class _MetadataExchangeDialogState extends State<MetadataExchangeDialog> {
             icon: const Icon(Icons.content_paste),
             label: const Text('결과 붙여넣기'),
             onPressed: () => run(() async {
-              input.text =
+              final pasted =
                   (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+              if (pasted.length > MetadataExchange.maxInputSize)
+                throw const FormatException('메타데이터 입력이 너무 큽니다.');
+              input.text = pasted;
               invalidate();
             }),
           ),
@@ -395,7 +400,12 @@ class _MetadataExchangeDialogState extends State<MetadataExchangeDialog> {
                 ],
               );
               if (file != null) {
-                input.text = await file.readAsString();
+                input.text = utf8.decode(
+                  await readBoundedFile(
+                    File(file.path),
+                    MetadataExchange.maxInputSize,
+                  ),
+                );
                 invalidate();
               }
             }),

@@ -14,6 +14,7 @@ class UpdateSettings extends StatelessWidget {
         title: '업데이트',
         children: [SettingsStatus('업데이트 서비스가 준비되지 않았습니다.')],
       );
+    if (updater.recoveryBlocked) return SettingsStatus(updater.previousResult);
     return ListenableBuilder(
       listenable: updater,
       builder: (context, _) => Column(

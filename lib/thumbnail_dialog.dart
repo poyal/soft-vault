@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'media_tools.dart';
+import 'metadata_actor_image.dart';
 import 'scenes_dialog.dart';
 
 class ThumbnailDialog extends StatefulWidget {
@@ -100,7 +101,11 @@ class _ThumbnailDialogState extends State<ThumbnailDialog> {
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            Image.file(File(candidate.path), fit: BoxFit.cover),
+                            Image.file(
+                              File(candidate.path),
+                              fit: BoxFit.cover,
+                              cacheWidth: 320,
+                            ),
                             Positioned(
                               bottom: 4,
                               left: 6,
@@ -141,11 +146,17 @@ class _ThumbnailDialogState extends State<ThumbnailDialog> {
                     ),
                   ],
                 );
-                if (image != null && mounted)
+                if (image == null || !mounted) return;
+                try {
+                  await readLocalImage(image.path);
+                  if (!mounted) return;
                   setState(() {
                     selected = image.path;
                     candidates.add((path: image.path, seconds: 0));
                   });
+                } catch (_) {
+                  if (mounted) setState(() => error = '이미지 크기와 형식을 확인해 주세요.');
+                }
               },
         child: const Text('이미지 파일 선택'),
       ),

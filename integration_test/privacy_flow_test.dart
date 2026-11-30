@@ -179,8 +179,14 @@ void main() {
       final before = opens();
       expect(find.byType(VaultHome), findsNothing);
       expect(find.text('나중에 설정'), findsNothing);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyEvent(
+        LogicalKeyboardKey.escape,
+        physicalKey: PhysicalKeyboardKey.escape,
+      );
+      await tester.sendKeyEvent(
+        LogicalKeyboardKey.keyF,
+        physicalKey: PhysicalKeyboardKey.keyF,
+      );
       await app.settle();
       expect(find.byType(VaultHome), findsNothing);
       expect(await windowManager.isFullScreen(), isFalse);

@@ -1,7 +1,7 @@
 name: soft_vault
 description: Local desktop media library.
 publish_to: none
-version: 0.3.6
+version: 0.3.7
 environment:
   sdk: '>=3.10.0 <4.0.0'
 dependencies:
@@ -17,10 +17,17 @@ dependencies:
   crypto: ^3.0.8
   ffi: ^2.2.0
   sqflite_common_ffi: ^2.4.0
+  # Pin the minimum native SQLite security fixes shipped with the desktop app.
+  sqlite3: ^3.9.2
   window_manager: ^0.5.1
   xml: ^7.0.1
   flutter_svg: ^2.2.3
   cryptography: 2.9.0
+dependency_overrides:
+  media_kit_libs_windows_video:
+    path: packages/media_kit_libs_windows_video
+  media_kit_libs_macos_video:
+    path: packages/media_kit_libs_macos_video
 dev_dependencies:
   file_selector_platform_interface: ^2.7.0
   flutter_test:

@@ -51,9 +51,7 @@ extension _CatalogScan on Library {
         return;
       }
       if (entity is! File) continue;
-      final extension = p.extension(entity.path).toLowerCase();
-      const videos = {'.mp4', '.mkv', '.avi', '.mov', '.webm', '.wmv', '.ts'};
-      if (!videos.contains(extension)) continue;
+      if (!Library.isVideoPath(entity.path)) continue;
       final path = entity.absolute.path, pathKey = key(path);
       final owners = roots.where((folder) => p.isWithin(folder, path));
       final owner = owners.isEmpty ? root : owners.first;
@@ -126,7 +124,11 @@ extension _CatalogScan on Library {
             for (final candidate
                 in hashes[digest] ?? <Map<String, Object?>>[]) {
               final id = candidate['id'] as int;
-              if (claimed.contains(id)) continue;
+              final candidateFolder = candidate['folder'] as String;
+              if (claimed.contains(id) ||
+                  !roots.contains(candidateFolder) ||
+                  !p.isWithin(candidateFolder, candidate['path'] as String))
+                continue;
               final absent = missingCache[id] ??=
                   await Directory(candidate['folder'] as String).exists() &&
                   !await File(candidate['path'] as String).exists();

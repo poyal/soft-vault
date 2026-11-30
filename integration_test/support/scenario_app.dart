@@ -151,26 +151,8 @@ class ScenarioApp {
     }
   }
 
-  Future<void> enterText(Finder field, String text) async {
-    if (kProfileMode) {
-      // TestTextInput uses client ID -1, which the engine accepts only in debug.
-      // Feed the actual text-input client in profile mode; onChanged, querying,
-      // layout and paint still follow the normal application path.
-      await tester.tap(field);
-      final editable = tester.state<EditableTextState>(
-        find.descendant(of: field, matching: find.byType(EditableText)),
-      );
-      editable.updateEditingValue(
-        TextEditingValue(
-          text: text,
-          selection: TextSelection.collapsed(offset: text.length),
-        ),
-      );
-      await tester.pump();
-    } else {
-      await tester.enterText(field, text);
-    }
-  }
+  Future<void> enterText(Finder field, String text) =>
+      enterScenarioText(tester, field, text);
 
   Future<Map<String, Object?>> row(String title) async =>
       (await library.items()).firstWhere((r) => r['title'] == title);
@@ -185,5 +167,30 @@ class ScenarioApp {
     await tester.pumpAndSettle();
     await library.close();
     await root.delete(recursive: true);
+  }
+}
+
+Future<void> enterScenarioText(
+  WidgetTester tester,
+  Finder field,
+  String text,
+) async {
+  if (kProfileMode) {
+    // TestTextInput uses client ID -1, which the engine accepts only in debug.
+    // Feed the actual text-input client in profile mode; onChanged, querying,
+    // layout and paint still follow the normal application path.
+    await tester.tap(field);
+    final editable = tester.state<EditableTextState>(
+      find.descendant(of: field, matching: find.byType(EditableText)),
+    );
+    editable.updateEditingValue(
+      TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      ),
+    );
+    await tester.pump();
+  } else {
+    await tester.enterText(field, text);
   }
 }

@@ -137,6 +137,9 @@ void main() {
   test('malformed or missing lock records fail closed', () async {
     await lock.setPassword(password);
     final db = await lock.database;
+    await db.update('app_lock', {'enabled': 0});
+    await expectLater(lock.status(), throwsFormatException);
+    await db.update('app_lock', {'enabled': 1});
     await db.update('app_lock', {'verifier': 'broken'});
     await expectLater(lock.status(), throwsFormatException);
     await expectLater(lock.authenticate(password), throwsFormatException);

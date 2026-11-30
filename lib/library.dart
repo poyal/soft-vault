@@ -5,9 +5,54 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'catalog_schema.dart';
+import 'bounded_file.dart';
+import 'advanced_catalog.dart' show MediaCriteria;
 part 'catalog_scan.dart';
 
 class Library {
+  static const maxBackupBytes = 64 * 1024 * 1024;
+  static const videoExtensions = {
+    '.mp4',
+    '.mkv',
+    '.avi',
+    '.mov',
+    '.webm',
+    '.wmv',
+    '.ts',
+  };
+  static bool isVideoPath(String path) =>
+      videoExtensions.contains(p.extension(path).toLowerCase());
+
+  /// Check the real file just before handing a catalog path to the OS.
+  Future<String> checkedVideoPath(Map<String, Object?> row) async {
+    final path = row['path'] as String;
+    final folder = row['folder'] as String;
+    if (row['type'] != 'video' ||
+        row['online'] != 1 ||
+        !isVideoPath(path) ||
+        (Platform.isWindows &&
+            p
+                .split(path)
+                .skip(1)
+                .any(
+                  (segment) =>
+                      RegExp(r'[<>:"|?*\x00-\x1f]|[. ]$').hasMatch(segment),
+                )) ||
+        !p.isAbsolute(path) ||
+        !p.isWithin(folder, path) ||
+        !(await folders()).any((root) => p.equals(root, folder))) {
+      throw const FormatException('연결된 폴더의 온라인 영상을 선택해 주세요.');
+    }
+    final real = await File(path).resolveSymbolicLinks();
+    if (!p.equals(real, path) ||
+        !isVideoPath(real) ||
+        await FileSystemEntity.type(real, followLinks: false) !=
+            FileSystemEntityType.file) {
+      throw const FormatException('영상의 실제 위치가 변경되었습니다. 폴더를 다시 연결해 주세요.');
+    }
+    return real;
+  }
+
   final Database db;
   Library._(this.db);
   Future<void> _fileTail = Future.value();
@@ -112,13 +157,13 @@ class Library {
     String root, {
     bool verifyContents = true,
     bool Function()? cancelled,
-  }) => fileOperation(
-    () async => _scan(
-      await canonicalPath(root),
-      verifyContents: verifyContents,
-      cancelled: cancelled,
-    ),
-  );
+  }) => fileOperation(() async {
+    final resolved = await canonicalPath(root);
+    if (!(await folders()).any((folder) => p.equals(folder, resolved))) {
+      throw const FormatException('폴더 위치를 다시 확인해 주세요.');
+    }
+    await _scan(resolved, verifyContents: verifyContents, cancelled: cancelled);
+  });
 
   static Future<String> fingerprint(File file) async =>
       (await sha256.bind(file.openRead()).first).toString();
@@ -302,28 +347,50 @@ class Library {
         'collections',
         'move_rules',
       ]) {
-        data[table] = await tx.query(table);
+        data[table] = table == 'settings'
+            ? await tx.query(
+                table,
+                where: 'key NOT IN (?,?)',
+                whereArgs: ['pending_trash', 'metadata_exchange_request_v1'],
+              )
+            : await tx.query(table);
       }
     });
-    await target.writeAsString(jsonEncode(data), flush: true);
+    final bytes = JsonUtf8Encoder().convert(data);
+    if (bytes.length > maxBackupBytes)
+      throw const FormatException('백업이 64 MiB 제한을 초과했습니다.');
+    final scratch = await target.absolute.parent.createTemp(
+      '.soft-vault-backup-',
+    );
+    try {
+      final output = File(p.join(scratch.path, 'catalog.json'));
+      await output.writeAsBytes(bytes, flush: true);
+      await output.rename(target.absolute.path);
+    } finally {
+      await scratch.delete(recursive: true);
+    }
   }
 
   Future<void> restoreFrom(File source) async {
-    final data =
-        jsonDecode(await source.readAsString()) as Map<String, dynamic>;
+    final data = jsonDecode(
+      utf8.decode(await readBoundedFile(source, maxBackupBytes)),
+    );
+    if (data is! Map<String, dynamic>) throw const FormatException('잘못된 백업');
     if (![2, 3, 4, 5].contains(data['version']))
       throw FormatException('지원하지 않는 백업 버전');
     if (data['version'] == 4 && data['playback_history'] is List) {
+      final counts = <int, int>{}, latest = <int, int>{};
+      for (final event in data['playback_history'] as List) {
+        final id = event['media_id'] as int, time = event['started_at'] as int;
+        counts[id] = (counts[id] ?? 0) + 1;
+        if (time > (latest[id] ?? 0)) latest[id] = time;
+      }
       for (final row in data['media'] as List) {
-        final history = (data['playback_history'] as List)
-            .where((h) => h['media_id'] == row['id'])
-            .toList();
+        final id = row['id'] as int;
         final count = row['play_count'] as int? ?? 0;
-        row['play_count'] = count > history.length ? count : history.length;
-        for (final h in history) {
-          if ((h['started_at'] as int) > (row['last_played'] as int? ?? 0))
-            row['last_played'] = h['started_at'];
-        }
+        if ((counts[id] ?? 0) > count) row['play_count'] = counts[id];
+        if ((latest[id] ?? 0) > (row['last_played'] as int? ?? 0))
+          row['last_played'] = latest[id];
       }
     }
     if (data['version'] == 2) {
@@ -345,11 +412,23 @@ class Library {
     ];
     for (final table in tables) {
       if (data[table] is! List) throw FormatException('잘못된 백업: $table');
+      final schema = {
+        for (final column in await db.rawQuery('PRAGMA table_info($table)'))
+          column['name']: column['type'],
+      };
       for (final row in data[table] as List) {
         if (row is! Map ||
-            row.keys.any((key) => key is! String) ||
-            row.values.any(
-              (value) => value != null && value is! num && value is! String,
+            row.entries.any(
+              (entry) =>
+                  !schema.containsKey(entry.key) ||
+                  (entry.value != null &&
+                      switch (schema[entry.key]) {
+                        'INTEGER' => entry.value is! int,
+                        'REAL' =>
+                          entry.value is! num || !(entry.value as num).isFinite,
+                        'TEXT' => entry.value is! String,
+                        _ => true,
+                      }),
             )) {
           throw FormatException('잘못된 백업 행: $table');
         }
@@ -370,6 +449,69 @@ class Library {
     // Preserve the existing catalog if any row fails validation/constraints.
     await fileOperation(
       () => db.transaction((tx) async {
+        // A backup carries metadata. Only a folder selected on this device
+        // may grant filesystem access or start a watcher.
+        final localFolders = (await tx.query(
+          'folders',
+        )).map((r) => r['path'] as String).toSet();
+        final restoredFolders = (data['folders'] as List)
+            .where((r) => localFolders.contains(r['path']))
+            .toList();
+        data['folders'] = restoredFolders;
+        final roots = restoredFolders.map((r) => r['path']).toSet();
+        final thumbnails = (await tx.query(
+          'media',
+          columns: ['thumbnail'],
+        )).map((r) => r['thumbnail']).toSet();
+        final images = (await tx.query(
+          'actors',
+          columns: ['image'],
+        )).map((r) => r['image']).toSet();
+        for (final row in data['media'] as List) {
+          final path = row['path'] as String, folder = row['folder'] as String;
+          if (!roots.contains(folder) ||
+              !p.isAbsolute(path) ||
+              !p.isWithin(folder, path) ||
+              !isVideoPath(path))
+            row['online'] = 0;
+          if (!thumbnails.contains(row['thumbnail'])) {
+            row['thumbnail'] = '';
+            row['custom_thumbnail'] = 0;
+          }
+        }
+        for (final row in data['actors'] as List) {
+          if (!images.contains(row['image'])) row['image'] = '';
+        }
+        for (final table in ['collections', 'move_rules']) {
+          for (final row in data[table] as List) {
+            MediaCriteria.decode(row['criteria'] as String);
+          }
+        }
+        for (final row in data['move_rules'] as List) {
+          row['enabled'] = 0;
+        }
+        (data['settings'] as List).removeWhere(
+          (r) =>
+              r['key'] == 'pending_trash' ||
+              r['key'] == 'metadata_exchange_request_v1',
+        );
+        for (final row in data['settings'] as List) {
+          final value = jsonDecode(row['value'] as String);
+          bool shortcuts(Object? bindings) =>
+              bindings is Map &&
+              bindings.values.every(
+                (v) => v is List && v.every((k) => k is String),
+              );
+          if ((row['key'] == 'shortcuts' && !shortcuts(value)) ||
+              (row['key'] == 'shortcut_presets' &&
+                  (value is! Map || !value.values.every(shortcuts)))) {
+            throw const FormatException('잘못된 단축키 설정');
+          }
+          if (row['key'] == 'sidebar_width' &&
+              (value is! num || !value.isFinite)) {
+            throw const FormatException('잘못된 목록 너비');
+          }
+        }
         await tx.delete('jobs');
         for (final table in tables.reversed) {
           await tx.delete(table);
@@ -409,6 +551,8 @@ class Library {
       whereArgs: [id],
     )).single;
     final file = File(await File(next).resolveSymbolicLinks());
+    if (!isVideoPath(file.path))
+      throw const FormatException('지원하는 영상 파일을 선택해 주세요.');
     final digest = await fingerprint(file);
     if (item['fingerprint'] != '' && item['fingerprint'] != digest)
       throw StateError('선택한 파일의 내용이 원본 지문과 다릅니다.');

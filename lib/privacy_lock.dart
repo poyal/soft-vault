@@ -78,6 +78,11 @@ class PrivacyLock {
           base64Decode(row['verifier'] as String).length != 32) {
         throw const FormatException('Invalid lock verifier');
       }
+    } else if (row['salt'] != null ||
+        row['verifier'] != null ||
+        row['failures'] != 0 ||
+        row['retry_after'] != 0) {
+      throw const FormatException('Inconsistent disabled lock');
     }
     return row;
   }

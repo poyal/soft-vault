@@ -190,9 +190,21 @@ extension _HomeFeatures on _VaultHomeState {
     if (pendingTrash is Map &&
         pendingTrash['id'] is int &&
         pendingTrash['path'] is String) {
-      if (pendingTrash['moved'] == true &&
-          !await File(pendingTrash['path']).exists())
-        await widget.library.forgetTrashed(pendingTrash['id']);
+      if (pendingTrash['moved'] == true) {
+        final rows = await widget.library.db.query(
+          'media',
+          where: 'id=? AND path=?',
+          whereArgs: [pendingTrash['id'], pendingTrash['path']],
+        );
+        if (rows.isNotEmpty) {
+          final row = rows.single;
+          final path = row['path'] as String, folder = row['folder'] as String;
+          if (p.isWithin(folder, path) &&
+              (await widget.library.folders()).contains(folder) &&
+              !await File(path).exists())
+            await widget.library.forgetTrashed(pendingTrash['id']);
+        }
+      }
       await widget.library.setting('pending_trash', {});
     }
     await jobs.recover();
@@ -270,7 +282,9 @@ extension _HomeFeatures on _VaultHomeState {
     watchers.clear();
     if (closing || !mounted) return;
     for (final root in await widget.library.folders()) {
-      if (!await Directory(root).exists()) continue;
+      if (!await Directory(root).exists() ||
+          !p.equals(await Library.canonicalPath(root), root))
+        continue;
       if (closing || !mounted) return;
       try {
         watchers.add(
@@ -401,7 +415,7 @@ extension _HomeFeatures on _VaultHomeState {
     // persistence can otherwise reorder rapid requests before Playback sees them.
     final next = mediaOpenTail.then(
       (_) => guard(() async {
-        if (closing) return;
+        if (closing || sessionLocking) return;
         await persistProgress();
         await seeks.suspend();
         seekKeys.clear();
@@ -409,11 +423,8 @@ extension _HomeFeatures on _VaultHomeState {
         try {
           await stopEnrichment();
           item = await widget.library.mediaById(item['id'] as int);
-          if (item['online'] == 0 ||
-              !await File(item['path'] as String).exists())
-            throw FileSystemException('오프라인 파일입니다.', item['path'] as String);
-          if (item['type'] != 'video') throw StateError('영상 파일만 재생할 수 있습니다.');
-          if (closing) return;
+          final path = await widget.library.checkedVideoPath(item);
+          if (closing || sessionLocking) return;
           playbackMediaId = null;
           playbackSession = null;
           playbackCompleted = false;
@@ -422,8 +433,8 @@ extension _HomeFeatures on _VaultHomeState {
               (fromStart
                   ? Duration.zero
                   : Duration(milliseconds: item['resume_ms'] as int));
-          await playback.open(item['path'] as String, start: resume);
-          if (closing) return;
+          await playback.open(path, start: resume);
+          if (closing || sessionLocking) return;
           playbackMediaId = item['id'] as int;
           playbackRating = item['rating'] as int?;
           playbackSession = newPlaybackSession(playbackMediaId!, resume);
@@ -735,7 +746,7 @@ extension _HomeFeatures on _VaultHomeState {
       builder: (context) => AlertDialog(
         title: const Text('라이브러리 백업 복원'),
         content: const Text(
-          '현재 메타데이터를 백업 내용으로 교체합니다. 현재 기록은 자동 백업하며 원본 미디어 파일은 변경하지 않습니다.',
+          '현재 기록을 자동 백업하고 메타데이터를 교체합니다. 이 기기에서 연결한 적 없는 폴더와 이미지는 다시 선택해 주세요. 자동 이동 규칙은 복원 후 직접 켜야 합니다.',
         ),
         actions: [
           OutlinedButton(
@@ -772,18 +783,8 @@ extension _HomeFeatures on _VaultHomeState {
         ? current
         : await widget.library.mediaById(mediaId);
     if (item == null) return;
-    final path = item['path'] as String;
-    if (!await File(path).exists())
-      throw FileSystemException('파일이 오프라인입니다.', path);
-    // A file URI is handled by the desktop shell; no command text is constructed.
-    if (Platform.isWindows) {
-      await Process.run('rundll32.exe', [
-        'url.dll,FileProtocolHandler',
-        Uri.file(path).toString(),
-      ]);
-    } else {
-      await Process.run('open', [path]);
-    }
+    final path = await widget.library.checkedVideoPath(item);
+    await DesktopFiles.openVideo(path);
   });
   Widget get navigation => Container(
     padding: const EdgeInsets.fromLTRB(16, 0, 16, 15),

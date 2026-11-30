@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:convert';
+import 'bounded_file.dart';
 import 'package:xml/xml.dart';
 import 'library.dart';
 import 'advanced_catalog.dart';
@@ -17,9 +19,7 @@ class NfoService {
   final Library library;
   NfoService(this.library);
   Future<NfoMetadata> read(File source) async {
-    if (await source.length() > 10 * 1024 * 1024)
-      throw const FormatException('NFO 파일이 너무 큽니다.');
-    return parse(await source.readAsString());
+    return parse(utf8.decode(await readBoundedFile(source, 10 * 1024 * 1024)));
   }
 
   NfoMetadata parse(String source) {

@@ -48,7 +48,5 @@ Name: "{autodesktop}\Soft Vault"; Filename: "{app}\bin\soft_vault.exe"; WorkingD
 Filename: "{app}\bin\soft_vault.exe"; Description: "{cm:LaunchProgram,Soft Vault}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; These contain application binaries only. Catalogs and videos live elsewhere.
-Type: filesandordirs; Name: "{app}\bin"
-Type: filesandordirs; Name: "{app}\bin.previous"
-Type: filesandordirs; Name: "{app}\bin.update-stage"
+; Inno removes its registered payload. Preserve files added independently.
+Type: dirifempty; Name: "{app}\bin"

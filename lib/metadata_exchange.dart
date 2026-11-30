@@ -30,6 +30,7 @@ class MetadataExchange {
     this.imageDownloader = downloadActorImage,
   });
   static const key = 'metadata_exchange_request_v1';
+  static const maxInputSize = 16 * 1024 * 1024;
   static const fields = ['title', 'actors', 'tags', 'description'];
   static const guide = '''아래 전체 영상 목록의 제목·배우·태그·설명을 조사하고 보완해 주세요.
 파일명과 기존 정보를 단서로 사용하되 동일 작품인지 확인해 주세요. 확인할 수 없는 정보나 배우 이름은 추측하지 마세요. 확인되지 않은 필드는 생략하세요.
@@ -93,6 +94,8 @@ class MetadataExchange {
       });
 
   MetadataProposal parse(String input, Map<String, dynamic> request) {
+    if (input.length > maxInputSize)
+      throw const FormatException('메타데이터 입력이 너무 큽니다.');
     var text = input.trim();
     if (text.startsWith('```')) {
       text = text
@@ -162,6 +165,10 @@ class MetadataExchange {
         if (delta['actors'] is String) ...names(delta['actors'] as String),
     };
     final imageNames = <String>{};
+    final previousImages = {
+      for (final a in request['actorImages'] as List? ?? [])
+        a['name']: a['image'],
+    };
     for (final row in imageRows) {
       if (row is! Map || row['name'] is! String || row['imageUrl'] is! String) {
         throw const FormatException('배우 이미지에는 name·imageUrl이 필요합니다.');
@@ -179,15 +186,8 @@ class MetadataExchange {
           uri.userInfo.isNotEmpty) {
         throw FormatException('$name: HTTPS 이미지 주소가 필요합니다.');
       }
-      final previous = (request['actorImages'] as List? ?? []).where(
-        (a) => a['name'] == name,
-      );
       actorImages.add(
-        MetadataActorImage(
-          name,
-          url,
-          previous.isEmpty ? '' : previous.first['image'] as String? ?? '',
-        ),
+        MetadataActorImage(name, url, previousImages[name] as String? ?? ''),
       );
     }
     return MetadataProposal(

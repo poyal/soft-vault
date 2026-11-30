@@ -57,7 +57,6 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
-
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
 # run in place. This is done instead of making a separate bundle (as on Linux)
@@ -107,7 +106,7 @@ install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)
 
-set(MEDIA_TOOLS "${CMAKE_CURRENT_SOURCE_DIR}/../.tools/ffmpeg/extracted/ffmpeg-9.0.2-essentials_build")
+set(MEDIA_TOOLS "${CMAKE_CURRENT_SOURCE_DIR}/../.tools/ffmpeg/extracted/ffmpeg-9.1-essentials_build")
 if(EXISTS "${MEDIA_TOOLS}/bin/ffmpeg.exe")
   install(FILES "${MEDIA_TOOLS}/bin/ffmpeg.exe" "${MEDIA_TOOLS}/bin/ffprobe.exe"
     DESTINATION "${CMAKE_INSTALL_PREFIX}/tools" COMPONENT Runtime)

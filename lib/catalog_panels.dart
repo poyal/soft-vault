@@ -1,4 +1,4 @@
-import 'dart:ui' as ui;
+import 'metadata_actor_image.dart';
 import 'actor_images.dart';
 import 'design.dart';
 import 'dart:io';
@@ -106,12 +106,7 @@ class _CatalogPanelState extends State<CatalogPanel> {
       if (actor) {
         final path = fields['image']!.text.trim();
         if (path.isNotEmpty && path != row?['image']) {
-          final codec = await ui.instantiateImageCodec(
-            await File(path).readAsBytes(),
-          );
-          final frame = await codec.getNextFrame();
-          frame.image.dispose();
-          codec.dispose();
+          await readLocalImage(path);
         }
         await widget.library.saveActor(
           id: row?['id'] as int?,

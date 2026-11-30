@@ -37,6 +37,15 @@ Future<void> main() async {
         root = Directory(p.join(base, 'data', 'updates'));
     await target.create(recursive: true);
     await root.create(recursive: true);
+    final unrelated = [
+      File(p.join('${target.path}.previous', 'keep.txt')),
+      File(p.join('${target.path}.update-stage', 'keep.txt')),
+      File(p.join(root.path, 'database-backup', 'keep.txt')),
+    ];
+    for (final file in unrelated) {
+      await file.parent.create(recursive: true);
+      await file.writeAsString('preserve');
+    }
     final fixture = await File('build/update_fixture$suffix').readAsBytes();
     final oldExe = File(p.join(target.path, executable));
     await oldExe.parent.create(recursive: true);
@@ -89,19 +98,26 @@ Future<void> main() async {
         p.join(root.path, 'package.zip'),
       ).writeAsBytes([zip.first ^ 1, ...zip.skip(1)]);
     }
-    final result =
-        await Process.run(p.absolute('build/soft_vault_updater$suffix'), [
-          root.path,
-          target.path,
-          data.path,
-          '99999999',
-          base64Encode((await key.extractPublicKey()).bytes),
-        ]).timeout(const Duration(seconds: 40));
+    final keyText = base64Encode((await key.extractPublicKey()).bytes);
+    Future<ProcessResult> runHelper(List<String> options) => Process.run(
+      p.absolute('build/soft_vault_updater$suffix'),
+      [root.path, target.path, data.path, '99999999', keyText, ...options],
+    ).timeout(const Duration(seconds: 40));
+    final journal = File(p.join(root.path, 'transaction.json'));
+    final rejectedBeforeInstall = fail && scenario != 'rollback';
+    final previousRecord = jsonEncode({
+      'state': 'complete',
+      'target': target.path,
+      'data': data.path,
+    });
+    if (rejectedBeforeInstall) await journal.writeAsString(previousRecord);
+    final result = await runHelper(['0.1.0', '0.2.0']);
     if (result.exitCode != 0) throw StateError('${result.stderr}');
-    final state = jsonDecode(
-      await File(p.join(root.path, 'transaction.json')).readAsString(),
-    )['state'];
-    if (state != (fail ? 'rolledBack' : 'complete'))
+    final currentRecord = await journal.readAsString();
+    if (rejectedBeforeInstall && currentRecord != previousRecord)
+      throw StateError('Rejected update replaced the prior recovery record');
+    final state = jsonDecode(currentRecord)['state'];
+    if (state != (scenario == 'rollback' ? 'rolledBack' : 'complete'))
       throw StateError('Unexpected state $state');
     if (await File(p.join(data.path, 'vault.sqlite')).readAsString() !=
         'catalog')
@@ -111,6 +127,32 @@ Future<void> main() async {
     if (await uninstallMarker.readAsString() !=
         'installer registration survives') {
       throw StateError('Update changed the sibling uninstaller');
+    }
+    for (final file in unrelated) {
+      if (await file.readAsString() != 'preserve')
+        throw StateError('Unrelated directory changed');
+    }
+    if (scenario == 'install') {
+      final record = jsonDecode(await journal.readAsString()) as Map;
+      record['state'] = 'installed';
+      record['childPid'] = null;
+      final catalog = File(p.join(data.path, 'vault.sqlite'));
+      await catalog.writeAsString('new catalog');
+      await journal.writeAsString(jsonEncode(record));
+      if ((await runHelper(['--recover'])).exitCode != 0 ||
+          jsonDecode(await journal.readAsString())['state'] != 'complete' ||
+          await catalog.readAsString() != 'new catalog')
+        throw StateError('Healthy installation rolled back');
+      stdout.writeln('interrupted completion: PASS');
+      await journal.writeAsString(jsonEncode(record));
+      await File(
+        p.join(root.path, 'database-${record['transaction']}', 'vault.sqlite'),
+      ).writeAsString('incomplete');
+      if ((await runHelper(['--recover'])).exitCode == 0 ||
+          jsonDecode(await journal.readAsString())['state'] != 'installed' ||
+          await catalog.readAsString() != 'new catalog')
+        throw StateError('Damaged snapshot changed the installation');
+      stdout.writeln('damaged snapshot preserved live data: PASS');
     }
     if (scenario == 'unsafe-archive' &&
         (await File(p.join(base, 'escaped-marker')).exists() ||

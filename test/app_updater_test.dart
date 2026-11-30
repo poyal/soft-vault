@@ -112,6 +112,8 @@ void main() {
         await updater.check();
         expect(updater.working, isFalse);
         expect(updater.message, contains('확인 실패'));
+        expect(updater.ready, isFalse);
+        expect(updater.asset, isNull);
         serverFailure = false;
         latest = 'v0.1.0';
         await updater.check();

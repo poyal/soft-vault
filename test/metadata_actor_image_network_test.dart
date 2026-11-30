@@ -8,6 +8,29 @@ class _NetworkHttpOverrides extends HttpOverrides {}
 // Keep ordinary tests independent of external services and network access.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('image hosts must resolve exclusively to public unicast addresses', () {
+    for (final address in [
+      '198.18.0.1',
+      '192.0.2.1',
+      '2001:db8::1',
+      '2002::1',
+      '::1',
+      '3fff::1',
+    ]) {
+      expect(
+        isPublicImageAddress(InternetAddress(address)),
+        isFalse,
+        reason: address,
+      );
+    }
+    for (final address in ['1.1.1.1', '2606:4700:4700::1111']) {
+      expect(
+        isPublicImageAddress(InternetAddress(address)),
+        isTrue,
+        reason: address,
+      );
+    }
+  });
   const url = String.fromEnvironment('ACTOR_IMAGE_TEST_URL');
   test(
     'public HTTPS image downloads over TLS and decodes for metadata import',

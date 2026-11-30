@@ -40,6 +40,19 @@ bool FlutterWindow::OnCreate() {
           // Panic must work there too, while retaining fullscreen placement.
           ShowWindow(GetHandle(), SW_MINIMIZE);
           result->Success();
+        } else if (call.method_name() == "openVideo") {
+          const auto* path = std::get_if<std::string>(call.arguments());
+          if (!path) { result->Error("argument", "Missing video path"); return; }
+          const auto wide = std::filesystem::u8path(*path).wstring();
+          SHELLEXECUTEINFOW request{};
+          request.cbSize = sizeof(request);
+          request.fMask = SEE_MASK_FLAG_NO_UI;
+          request.hwnd = GetHandle();
+          request.lpVerb = L"open";
+          request.lpFile = wide.c_str();
+          request.nShow = SW_SHOWNORMAL;
+          if (ShellExecuteExW(&request)) result->Success();
+          else result->Error("open_video", "Could not open the selected video");
         } else if (call.method_name() == "trash" || call.method_name() == "reveal") {
           const auto* path = std::get_if<std::string>(call.arguments());
           if (!path) { result->Error("argument", "Missing file path"); return; }

@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'dart:ui' as ui;
+import 'metadata_actor_image.dart';
 import 'package:flutter/material.dart';
 import 'package:file_selector/file_selector.dart';
 import 'design.dart';
@@ -56,12 +56,7 @@ class ActorImagePicker extends StatelessWidget {
                     );
                     if (picked == null) return;
                     try {
-                      final codec = await ui.instantiateImageCodec(
-                        await picked.readAsBytes(),
-                      );
-                      final frame = await codec.getNextFrame();
-                      frame.image.dispose();
-                      codec.dispose();
+                      await readLocalImage(picked.path);
                       if (context.mounted) controller.text = picked.path;
                     } catch (_) {
                       if (context.mounted)
@@ -163,12 +158,7 @@ class _ActorImagesState extends State<ActorImages> {
     setState(() => saving = true);
     try {
       if (path.isNotEmpty) {
-        final codec = await ui.instantiateImageCodec(
-          await File(path).readAsBytes(),
-        );
-        final frame = await codec.getNextFrame();
-        frame.image.dispose();
-        codec.dispose();
+        await readLocalImage(path);
       }
       await widget.library.db.update(
         'actors',

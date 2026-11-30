@@ -103,6 +103,7 @@ class FileJobs {
     if (filename != null &&
         (ids.length != 1 ||
             filename.isEmpty ||
+            !Library.isVideoPath(filename) ||
             filename != p.basename(filename) ||
             RegExp(r'[<>:"/\\|?*]').hasMatch(filename) ||
             filename.endsWith('.') ||
@@ -118,7 +119,7 @@ class FileJobs {
           where: 'id = ?',
           whereArgs: [ids[index]],
         )).single;
-        final source = item['path'] as String;
+        final source = await library.checkedVideoPath(item);
         var destination = p.join(resolved, filename ?? p.basename(source));
         if (p.equals(source, destination)) {
           progress?.call(index + 1, ids.length);
@@ -139,7 +140,7 @@ class FileJobs {
           'media_id': item['id'],
           'source': source,
           'destination': destination,
-          'temporary': temporary,
+          'temporary': '',
           'fingerprint': '',
           'state': 'planned',
           'created': DateTime.now().millisecondsSinceEpoch,
@@ -174,6 +175,12 @@ class FileJobs {
           if (!renamed) {
             await state(id, 'copying');
             await File(temporary).create(exclusive: true);
+            await library.db.update(
+              'jobs',
+              {'temporary': temporary},
+              where: 'id=?',
+              whereArgs: [id],
+            );
             final output = File(temporary).openWrite();
             try {
               await for (final bytes in File(source).openRead()) {
@@ -221,17 +228,21 @@ class FileJobs {
     final destination = File(job['destination'] as String);
     final source = File(job['source'] as String);
     final digest = job['fingerprint'] as String;
+    final folders = await library.folders();
+    final roots =
+        folders.where((root) => p.isWithin(root, destination.path)).toList()
+          ..sort((a, b) => b.length.compareTo(a.length));
+    if (roots.isEmpty ||
+        !folders.any((root) => p.isWithin(root, source.path)) ||
+        !p.equals(await destination.resolveSymbolicLinks(), destination.path)) {
+      throw StateError('파일 작업 경로가 변경되어 복구를 중단했습니다.');
+    }
     if (digest.isEmpty ||
         !await destination.exists() ||
         await Library.fingerprint(destination) != digest) {
       throw StateError('목적지 무결성을 확인할 수 없어 원본을 유지합니다.');
     }
     final stat = await destination.stat();
-    final roots =
-        (await library.folders())
-            .where((root) => p.isWithin(root, destination.path))
-            .toList()
-          ..sort((a, b) => b.length.compareTo(a.length));
     final records = await library.db.query(
       'media',
       where: 'id = ?',
@@ -245,7 +256,7 @@ class FileJobs {
       'media',
       {
         'path': destination.path,
-        'folder': roots.isEmpty ? p.dirname(destination.path) : roots.first,
+        'folder': roots.first,
         'fingerprint': digest,
         'size': stat.size,
         'modified': stat.modified.millisecondsSinceEpoch,
@@ -255,14 +266,17 @@ class FileJobs {
       whereArgs: [job['media_id']],
     );
     if (await source.exists()) {
-      if (await Library.fingerprint(source) != digest)
+      if (!p.equals(await source.resolveSymbolicLinks(), source.path) ||
+          await Library.fingerprint(source) != digest)
         throw StateError('원본이 변경되어 삭제하지 않았습니다.');
       await source.delete();
     }
     await state(job['id'] as int, 'done');
   }
 
-  Future<void> recover() async {
+  Future<void> recover() => library.fileOperation(_recover);
+
+  Future<void> _recover() async {
     if (running) return;
     for (final job in await history()) {
       if (['done', 'skipped', 'cancelled'].contains(job['state'])) continue;
@@ -276,8 +290,19 @@ class FileJobs {
         if (wasPublished) {
           await _finish(job);
         } else {
-          final temp = File(job['temporary'] as String);
-          if (await temp.exists()) await temp.delete();
+          final temporary = job['temporary'] as String;
+          final destination = job['destination'] as String;
+          if (temporary.startsWith('$destination.softvault-') &&
+              temporary.endsWith('.part') &&
+              p.equals(p.dirname(temporary), p.dirname(destination)) &&
+              await FileSystemEntity.type(temporary, followLinks: false) ==
+                  FileSystemEntityType.file &&
+              p.equals(
+                await File(temporary).resolveSymbolicLinks(),
+                temporary,
+              )) {
+            await File(temporary).delete();
+          }
           await state(
             job['id'] as int,
             'failed',

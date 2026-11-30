@@ -13,6 +13,7 @@ class AppUpdater extends ChangeNotifier {
   String current = '', message = '', notes = '', previousResult = '';
   DateTime? lastCheck;
   bool automatic = true, working = false, ready = false;
+  bool recoveryBlocked = false;
   double? progress;
   Map<String, dynamic>? release, asset;
   Map<String, dynamic> config = {};
@@ -76,8 +77,11 @@ class AppUpdater extends ChangeNotifier {
   }
 
   Future<void> check() async {
-    if (working) return;
+    if (working || recoveryBlocked) return;
     working = true;
+    ready = false;
+    release = null;
+    asset = null;
     message = '업데이트 확인 중';
     notifyListeners();
     _client = HttpClient();
@@ -191,22 +195,55 @@ class AppUpdater extends ChangeNotifier {
   Future<void> launchHelper(String dataPath) async {
     if (!ready || working || asset == null) throw StateError('다운로드를 먼저 완료하세요.');
     await verifyPackage(package, asset!);
-    final executable = File(Platform.resolvedExecutable);
-    final target = Platform.isWindows
-        ? executable.parent.path
-        : p.dirname(p.dirname(executable.parent.path));
+    await startInstalledHelper(dataPath, config['publicKey']);
+  }
+
+  static String get installedTarget => Platform.isWindows
+      ? File(Platform.resolvedExecutable).parent.path
+      : p.dirname(p.dirname(File(Platform.resolvedExecutable).parent.path));
+
+  Future<void> startInstalledHelper(
+    String dataPath,
+    String key, {
+    bool recover = false,
+  }) async {
+    final target = installedTarget;
     final helper = Platform.isWindows
         ? p.join(target, 'tools', 'soft_vault_updater.exe')
         : p.join(target, 'Contents', 'MacOS', 'tools', 'soft_vault_updater');
-    final copy = await File(helper).copy(p.join(root.path, p.basename(helper)));
+    if (!p.equals(await root.resolveSymbolicLinks(), root.path)) {
+      throw const FormatException('업데이트 저장 위치가 변경되었습니다.');
+    }
+    final scratch = await root.createTemp('helper-');
+    late File copy;
+    try {
+      final staged = await File(
+        helper,
+      ).copy(p.join(scratch.path, p.basename(helper)));
+      copy = await staged.rename(p.join(root.path, p.basename(helper)));
+    } finally {
+      await scratch.delete(recursive: true);
+    }
     if (!Platform.isWindows)
       await Process.run('/bin/chmod', ['700', copy.path]);
     final probe = File(p.join(p.dirname(target), '.soft-vault-write-$pid'));
-    await probe.writeAsString('');
+    await probe.create(exclusive: true);
     await probe.delete();
     await Process.start(
       copy.path,
-      [root.path, target, dataPath, '$pid', config['publicKey']],
+      [
+        root.path,
+        target,
+        dataPath,
+        '$pid',
+        key,
+        if (recover)
+          '--recover'
+        else ...[
+          current,
+          release!['version'] as String,
+        ],
+      ],
       workingDirectory: root.path,
       mode: ProcessStartMode.detached,
     );

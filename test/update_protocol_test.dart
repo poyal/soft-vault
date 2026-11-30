@@ -6,6 +6,54 @@ import 'package:cryptography/cryptography.dart';
 import 'package:soft_vault/update_protocol.dart';
 
 void main() {
+  test(
+    'recovery requires the current installation, transaction and an intact journal',
+    () async {
+      final root = await Directory.systemTemp.createTemp('journal-test-');
+      addTearDown(() => root.delete(recursive: true));
+      final journal = File('${root.path}/transaction.json');
+      final target = '${root.path}/app', data = '${root.path}/data';
+      expect(await readUpdateJournal(journal, target, data), isNull);
+      final record = {
+        'target': target,
+        'data': data,
+        'state': 'installed',
+        'transaction': 'a' * 32,
+        'snapshotHash': 'b' * 64,
+      };
+      await journal.writeAsString(jsonEncode(record));
+      expect(
+        (await readUpdateJournal(journal, target, data))?['state'],
+        'installed',
+      );
+      await expectLater(
+        readUpdateJournal(journal, '${root.path}/different', data),
+        throwsFormatException,
+      );
+      await journal.writeAsString('{');
+      await expectLater(
+        readUpdateJournal(journal, target, data),
+        throwsFormatException,
+      );
+      await journal.writeAsString(' ' * 8193);
+      await expectLater(
+        readUpdateJournal(journal, target, data),
+        throwsFormatException,
+      );
+      final old = Map.of(record)..remove('transaction');
+      await journal.writeAsString(jsonEncode(old));
+      await expectLater(
+        readUpdateJournal(journal, target, data),
+        throwsFormatException,
+      );
+      old['state'] = 'complete';
+      await journal.writeAsString(jsonEncode(old));
+      expect(
+        (await readUpdateJournal(journal, target, data))?['state'],
+        'complete',
+      );
+    },
+  );
   test('package rejects wrong size and same-size corruption', () async {
     final root = await Directory.systemTemp.createTemp('update-package-test-');
     addTearDown(() => root.delete(recursive: true));

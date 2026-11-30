@@ -5,7 +5,7 @@ repo="$PWD"
 release="$repo/build/macos/Build/Products/Release/Soft Vault.app"
 test -d "$release"
 test -x .tools/ffmpeg/bin/ffmpeg
-test -f .tools/ffmpeg/licenses/COPYING.GPLv2
+test -f .tools/ffmpeg/licenses/COPYING.GPLv3
 mkdir -p build/package
 staging=$(mktemp -d "$repo/build/package/macos-stage.XXXXXX")
 package="$staging/SoftVault-macOS-arm64"

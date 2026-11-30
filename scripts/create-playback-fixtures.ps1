@@ -2,7 +2,7 @@ param([int]$Seconds = 310, [string]$OutputDirectory = '')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $repo '.tools/playback-fixtures' }
-$ffmpeg = Join-Path $repo '.tools/ffmpeg/extracted/ffmpeg-9.0.2-essentials_build/bin/ffmpeg.exe'
+$ffmpeg = Join-Path $repo '.tools/ffmpeg/extracted/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe'
 $ffprobe = Join-Path (Split-Path $ffmpeg -Parent) 'ffprobe.exe'
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $cases = @(

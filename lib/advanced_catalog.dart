@@ -240,8 +240,8 @@ extension AdvancedCatalog on Library {
           (sizes[row['size']] ?? 0) < 2 ||
           row['fingerprint'] != '')
         continue;
-      final file = File(row['path'] as String);
       try {
+        final file = File(await checkedVideoPath(row));
         final before = await file.stat();
         if (before.size != row['size'] ||
             before.modified.millisecondsSinceEpoch != row['modified'])
@@ -256,6 +256,8 @@ extension AdvancedCatalog on Library {
           where: 'id=? AND path=? AND size=? AND modified=?',
           whereArgs: [row['id'], row['path'], row['size'], row['modified']],
         );
+      } on FormatException {
+        continue;
       } on FileSystemException {
         // Unavailable files remain unverified rather than becoming a match.
       }
@@ -325,7 +327,7 @@ extension AdvancedCatalog on Library {
   Future<bool> verifyDuplicate(int first, int second) async {
     final a = await mediaById(first), b = await mediaById(second);
     if (first == second || a['online'] != 1 || b['online'] != 1) return false;
-    return await Library.fingerprint(File(a['path'] as String)) ==
-        await Library.fingerprint(File(b['path'] as String));
+    return await Library.fingerprint(File(await checkedVideoPath(a))) ==
+        await Library.fingerprint(File(await checkedVideoPath(b)));
   }
 }

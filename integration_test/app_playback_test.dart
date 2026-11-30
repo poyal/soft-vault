@@ -1,4 +1,5 @@
 import 'support/file_navigation.dart';
+import 'support/scenario_app.dart' show enterScenarioText;
 import 'support/native_surface.dart';
 import 'support/settings_navigation.dart';
 import 'dart:io';
@@ -39,9 +40,12 @@ void main() {
       expect(tester.takeException(), isNull);
     }
 
-    Future<void> key(LogicalKeyboardKey value) async {
+    Future<void> key(
+      LogicalKeyboardKey value,
+      PhysicalKeyboardKey physical,
+    ) async {
       debugPrint('E2E key start: ${value.keyLabel}');
-      await tester.sendKeyEvent(value);
+      await tester.sendKeyEvent(value, physicalKey: physical);
       debugPrint('E2E key dispatched: ${value.keyLabel}');
       if (value == LogicalKeyboardKey.escape) {
         await waitNativeMinimized(tester);
@@ -98,7 +102,7 @@ void main() {
       ) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      await key(LogicalKeyboardKey.space);
+      await key(LogicalKeyboardKey.space, PhysicalKeyboardKey.space);
       final player = tester
           .widget<PlaybackControls>(find.byType(PlaybackControls))
           .player;
@@ -110,22 +114,22 @@ void main() {
           .waitUntilFirstFrameRendered
           .timeout(const Duration(seconds: 15));
       expect(player.state.videoParams.dw, greaterThan(0));
-      await key(LogicalKeyboardKey.space);
+      await key(LogicalKeyboardKey.space, PhysicalKeyboardKey.space);
       expect(player.state.playing, isFalse);
-      await key(LogicalKeyboardKey.keyW);
+      await key(LogicalKeyboardKey.keyW, PhysicalKeyboardKey.keyW);
       expect(player.state.volume, 5);
-      await key(LogicalKeyboardKey.keyM);
+      await key(LogicalKeyboardKey.keyM, PhysicalKeyboardKey.keyM);
       expect(
         tester.widget<PlaybackControls>(find.byType(PlaybackControls)).muted,
         isTrue,
       );
-      await key(LogicalKeyboardKey.keyW);
+      await key(LogicalKeyboardKey.keyW, PhysicalKeyboardKey.keyW);
       expect(player.state.volume, 10);
       expect(
         tester.widget<PlaybackControls>(find.byType(PlaybackControls)).muted,
         isFalse,
       );
-      await key(LogicalKeyboardKey.digit0);
+      await key(LogicalKeyboardKey.digit0, PhysicalKeyboardKey.digit0);
       expect(player.state.volume, 0);
       final volumeSlider = find
           .descendant(
@@ -137,15 +141,18 @@ void main() {
       await settle();
       final volumeBeforeSeek = player.state.volume;
       final focusBeforeSeek = FocusManager.instance.primaryFocus;
-      await key(LogicalKeyboardKey.arrowRight);
+      await key(LogicalKeyboardKey.arrowRight, PhysicalKeyboardKey.arrowRight);
       expect(player.state.volume, volumeBeforeSeek);
       expect(FocusManager.instance.primaryFocus, same(focusBeforeSeek));
       expect(player.state.position.inSeconds, greaterThanOrEqualTo(4));
-      await key(LogicalKeyboardKey.bracketRight);
+      await key(
+        LogicalKeyboardKey.bracketRight,
+        PhysicalKeyboardKey.bracketRight,
+      );
       expect(player.state.rate, 1.25);
-      await key(LogicalKeyboardKey.backspace);
+      await key(LogicalKeyboardKey.backspace, PhysicalKeyboardKey.backspace);
       expect(player.state.rate, 1);
-      await key(LogicalKeyboardKey.digit5);
+      await key(LogicalKeyboardKey.digit5, PhysicalKeyboardKey.digit5);
       expect((await library.items()).single['rating'], 5);
       await shot('02-player');
       await resizeNativeSurface(tester, const Size(1000, 700));
@@ -154,21 +161,21 @@ void main() {
       tester.platformDispatcher.clearTextScaleFactorTestValue();
       await resizeNativeSurface(tester, const Size(1280, 800));
       await settle();
-      await key(LogicalKeyboardKey.keyF);
+      await key(LogicalKeyboardKey.keyF, PhysicalKeyboardKey.keyF);
       expect(await windowManager.isFullScreen(), isTrue);
       expect(find.byTooltip('연결 폴더 관리'), findsNothing);
       await shot('02-fullscreen');
-      await key(LogicalKeyboardKey.escape);
+      await key(LogicalKeyboardKey.escape, PhysicalKeyboardKey.escape);
       await restoreNativeWindow(tester);
       await settle();
       expect(await windowManager.isFullScreen(), !Platform.isMacOS);
       expect(player.state.volume, 0);
       expect(player.state.playing, isFalse);
       if (Platform.isMacOS) {
-        await key(LogicalKeyboardKey.keyF);
+        await key(LogicalKeyboardKey.keyF, PhysicalKeyboardKey.keyF);
         expect(await windowManager.isFullScreen(), isTrue);
       }
-      await key(LogicalKeyboardKey.keyF);
+      await key(LogicalKeyboardKey.keyF, PhysicalKeyboardKey.keyF);
       expect(await windowManager.isFullScreen(), isFalse);
       await settingsAction(tester, '음성 · 자막 · 디코더');
       await settle();
@@ -189,10 +196,16 @@ void main() {
       await settle();
       await tester.tap(find.text('정보 편집'));
       await settle();
-      await tester.enterText(find.byType(TextField).first, '한글 입력 123');
-      await key(LogicalKeyboardKey.digit1);
+      await enterScenarioText(
+        tester,
+        find.byType(TextField).first,
+        '한글 입력 123',
+      );
+      await settle();
+      expect(find.text('한글 입력 123'), findsOneWidget);
+      await key(LogicalKeyboardKey.digit1, PhysicalKeyboardKey.digit1);
       expect((await library.items()).single['rating'], 5);
-      await key(LogicalKeyboardKey.escape);
+      await key(LogicalKeyboardKey.escape, PhysicalKeyboardKey.escape);
       expect(await windowManager.isMinimized(), isTrue);
       await restoreNativeWindow(tester);
       await settle();

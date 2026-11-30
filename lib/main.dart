@@ -3,6 +3,7 @@ import 'library_filter.dart';
 import 'library_filter_dialog.dart';
 import 'design.dart';
 import 'app_updater.dart';
+import 'update_protocol.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:async';
@@ -68,31 +69,47 @@ Future<void> main(List<String> arguments) async {
   final healthRun =
       arguments.length == 2 && arguments.first == '--update-ready';
   final journal = File(p.join(updateRoot.path, 'transaction.json'));
-  if (!healthRun && await journal.exists()) {
-    final transaction = jsonDecode(await journal.readAsString());
-    if (!['complete', 'rolledBack'].contains(transaction['state'])) {
-      final helper = p.join(
-        updateRoot.path,
-        Platform.isWindows ? 'soft_vault_updater.exe' : 'soft_vault_updater',
-      );
-      final config = jsonDecode(
-        await rootBundle.loadString('assets/update-config.json'),
-      );
-      await Process.start(helper, [
-        updateRoot.path,
-        transaction['target'],
+  String? recoveryError;
+  if (!healthRun) {
+    try {
+      final transaction = await readUpdateJournal(
+        journal,
+        AppUpdater.installedTarget,
         directory.path,
-        '$pid',
-        config['publicKey'],
-        '--recover',
-      ], mode: ProcessStartMode.detached);
-      exit(0);
+      );
+      if (transaction != null &&
+          !['complete', 'rolledBack'].contains(transaction['state'])) {
+        await checkRecoveryFiles(transaction, updateRoot);
+        final config = jsonDecode(
+          await rootBundle.loadString('assets/update-config.json'),
+        );
+        await AppUpdater(updateRoot).startInstalledHelper(
+          directory.path,
+          config['publicKey'],
+          recover: true,
+        );
+        exit(0);
+      }
+    } catch (_) {
+      recoveryError = '업데이트 복구 기록 또는 도우미를 확인할 수 없습니다. 설치 사본을 확인해 주세요.';
     }
   }
   if (healthRun) {
-    final expected = p.join(updateRoot.path, 'healthy');
-    if (p.normalize(arguments[1]) != p.normalize(expected))
-      throw StateError('Invalid health path');
+    final expected = arguments[1];
+    if (!p.equals(expected, p.join(updateRoot.path, 'healthy'))) {
+      final record = await readUpdateJournal(
+        journal,
+        AppUpdater.installedTarget,
+        directory.path,
+      );
+      if (record?['state'] != 'installed' ||
+          !p.equals(
+            expected,
+            p.join(updateRoot.path, 'healthy-${record?['transaction']}'),
+          )) {
+        throw StateError('Invalid health path');
+      }
+    }
     final checkLibrary = await Library.open(
       p.join(directory.path, 'vault.sqlite'),
     );
@@ -106,7 +123,12 @@ Future<void> main(List<String> arguments) async {
   }
   AppUpdater.instance = AppUpdater(updateRoot);
   try {
-    await AppUpdater.instance!.initialize();
+    if (recoveryError == null) {
+      await AppUpdater.instance!.initialize();
+    } else {
+      AppUpdater.instance!.previousResult = recoveryError;
+      AppUpdater.instance!.recoveryBlocked = true;
+    }
   } catch (_) {
     // Optional update storage must not prevent opening a local library.
     AppUpdater.instance = null;
@@ -277,7 +299,9 @@ class VaultHome extends StatefulWidget {
 }
 
 class _VaultHomeState extends State<VaultHome> with WindowListener {
-  final player = Player();
+  final player = Player(
+    configuration: const PlayerConfiguration(protocolWhitelist: ['file']),
+  );
   late final VideoController video;
   late final nativePlayback = NativePlayback(player);
   late final playback = Playback(nativePlayback);
@@ -394,13 +418,23 @@ class _VaultHomeState extends State<VaultHome> with WindowListener {
       capturing = true;
     });
     Navigator.of(context).popUntil((route) => route.isFirst);
-    await playback.silence();
-    await player.pause();
-    await persistProgress();
-    await setNativeFullscreen(false);
-    await stopEnrichment();
-    await windowManager.setPreventClose(false);
-    if (mounted) widget.lockNow?.call();
+    try {
+      try {
+        await playback.silence();
+        await mediaOpenTail;
+      } finally {
+        await player.pause();
+      }
+      await persistProgress();
+      await setNativeFullscreen(false);
+      await stopEnrichment();
+    } finally {
+      try {
+        await windowManager.setPreventClose(false);
+      } finally {
+        if (mounted) widget.lockNow?.call();
+      }
+    }
   });
 
   @override
@@ -708,7 +742,7 @@ class _VaultHomeState extends State<VaultHome> with WindowListener {
       case 'edit':
         await edit(mediaId: id, editing: true);
       case 'reveal':
-        await DesktopFiles.reveal(item['path'] as String);
+        await DesktopFiles.reveal(await widget.library.checkedVideoPath(item));
       case 'rename':
         await moveFiles(rename: true, ids: [id]);
       case 'move':
@@ -724,7 +758,7 @@ class _VaultHomeState extends State<VaultHome> with WindowListener {
             title: Text('휴지통으로 이동 · ${ids.length}개'),
             content: SingleChildScrollView(
               child: Text(
-                '원본 영상 파일을 OS 휴지통으로 이동합니다.\n\n${rows.map((r) => p.basename(r['path'] as String)).join('\n')}',
+                '원본 영상 파일을 OS 휴지통으로 이동합니다.\n\n${rows.map((r) => r['path']).join('\n')}',
               ),
             ),
             actions: [
@@ -747,11 +781,15 @@ class _VaultHomeState extends State<VaultHome> with WindowListener {
             final target = row['id'] as int;
             var moved = false;
             try {
+              final currentRow = await widget.library.mediaById(target);
+              final path = await widget.library.checkedVideoPath(currentRow);
+              if (!p.equals(path, row['path'] as String))
+                throw StateError('영상 위치가 변경되었습니다.');
               await widget.library.setting('pending_trash', {
                 'id': target,
                 'path': row['path'],
               });
-              await DesktopFiles.trash(row['path'] as String);
+              await DesktopFiles.trash(path);
               moved = true;
               await widget.library.setting('pending_trash', {
                 'id': target,

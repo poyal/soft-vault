@@ -5,6 +5,8 @@ class DesktopFiles {
   static const channel = MethodChannel('soft_vault/window');
   static Future<void> reveal(String path) =>
       channel.invokeMethod('reveal', path);
+  static Future<void> openVideo(String path) =>
+      channel.invokeMethod('openVideo', path);
   static Future<void> trash(String path) => channel.invokeMethod('trash', path);
 }
 

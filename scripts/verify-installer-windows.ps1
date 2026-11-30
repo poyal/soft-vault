@@ -53,9 +53,11 @@ try {
  if(-not $result.passed){throw 'Installed EXE diagnostic failed'}
  $env:PATH=$savedPath
  # Future updater-added files must also be removed, without touching user data.
- 'future application component' | Set-Content -LiteralPath (Join-Path $target 'bin/future-component.test')
+ $extra = Join-Path $target 'bin/independent-file.test'
+ 'user-owned content' | Set-Content -LiteralPath $extra
  Run-Checked $uninstaller @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=`"$root/uninstall.log`"")
- if((Test-Path $key) -or (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath "$target/bin")){throw 'Uninstall left application registration or files'}
+ if((Test-Path $key) -or (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath "$target/bin/soft_vault.exe")){throw 'Uninstall left application registration or executable'}
+ if((Get-Content -LiteralPath $extra) -ne 'user-owned content'){throw 'Uninstall removed an independent file'}
  if((Get-Content -LiteralPath $sentinel) -ne 'preserve catalog data outside bin'){throw 'User data was removed'}
  if((Get-FileHash -LiteralPath $fixture).Hash -ne $originalHash){throw 'Original fixture changed'}
  $result | Add-Member -NotePropertyName installerSHA256 -NotePropertyValue (Get-FileHash -LiteralPath $setup).Hash

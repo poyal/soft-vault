@@ -25,6 +25,12 @@ class MainFlutterWindow: NSWindow {
       guard let path = call.arguments as? String else { result(FlutterMethodNotImplemented); return }
       let url = URL(fileURLWithPath: path)
       switch call.method {
+      case "openVideo":
+        if NSWorkspace.shared.open(url) {
+          result(nil)
+        } else {
+          result(FlutterError(code: "file_operation", message: "영상을 열 수 없습니다.", details: nil))
+        }
       case "reveal":
         NSWorkspace.shared.activateFileViewerSelecting([url]); result(nil)
       case "trash":

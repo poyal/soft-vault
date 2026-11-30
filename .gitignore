@@ -8,3 +8,4 @@ sample-media/
 *.iml
 
 artifacts/
+packages/media_kit_libs_macos_video/macos/Frameworks/

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:soft_vault/library.dart';
@@ -125,6 +126,122 @@ void main() {
       expect((await library.items()).single['title'], '한글 영상');
     },
   );
+  test(
+    'portable backup keeps metadata until the receiving device connects its folders',
+    () async {
+      final item = (await library.items()).single;
+      await library.db.insert('move_rules', {
+        'name': '정리',
+        'criteria': '{}',
+        'destination': destination.path,
+        'enabled': 1,
+        'updated': 1,
+      });
+      await library.setting('pending_trash', {
+        'id': item['id'],
+        'path': item['path'],
+        'moved': true,
+      });
+      final backup = File(p.join(root.path, 'portable.json'));
+      await library.exportTo(backup);
+      final data = jsonDecode(await backup.readAsString());
+      expect(
+        (data['settings'] as List).where(
+          (row) => row['key'] == 'pending_trash',
+        ),
+        isEmpty,
+      );
+      final receiver = await Library.open(p.join(root.path, 'receiver.sqlite'));
+      try {
+        await receiver.restoreFrom(backup);
+        final restored = (await receiver.items()).single;
+        expect(restored['online'], 0);
+        expect(restored['note'], item['note']);
+        expect(await receiver.folders(), isEmpty);
+        expect((await receiver.db.query('move_rules')).single['enabled'], 0);
+        await expectLater(
+          receiver.checkedVideoPath(restored),
+          throwsFormatException,
+        );
+        await receiver.connect(source.path);
+        expect(
+          await receiver.checkedVideoPath((await receiver.items()).single),
+          item['path'],
+        );
+      } finally {
+        await receiver.close();
+      }
+    },
+  );
+
+  test(
+    'old backups discard pending file actions and validate column names before restore',
+    () async {
+      final backup = File(p.join(root.path, 'legacy.json'));
+      await library.exportTo(backup);
+      final data = jsonDecode(await backup.readAsString());
+      data['settings'].add({'key': 'pending_trash', 'value': '{}'});
+      await backup.writeAsString(jsonEncode(data));
+      await library.restoreFrom(backup);
+      expect(await library.readSetting('pending_trash'), isNull);
+      data['media'].first['unknown_field'] = 'test';
+      await backup.writeAsString(jsonEncode(data));
+      await expectLater(library.restoreFrom(backup), throwsFormatException);
+      expect((await library.items()).single['rating'], 4);
+    },
+  );
+
+  test(
+    'version four combines summaries in one pass without losing earlier counts',
+    () async {
+      final backup = File(p.join(root.path, 'history.json'));
+      await library.exportTo(backup);
+      final data = jsonDecode(await backup.readAsString());
+      final item = data['media'].single;
+      data['version'] = 4;
+      item['play_count'] = 3;
+      item['last_played'] = 25;
+      data['playback_history'] = [
+        for (final time in [19, 31])
+          {'media_id': item['id'], 'started_at': time},
+      ];
+      await backup.writeAsString(jsonEncode(data));
+      await library.restoreFrom(backup);
+      final row = (await library.items()).single;
+      expect(row['play_count'], 3);
+      expect(row['last_played'], 31);
+    },
+  );
+
+  test(
+    'only a connected video can be passed to desktop file operations',
+    () async {
+      final item = (await library.items()).single;
+      expect(await library.checkedVideoPath(item), item['path']);
+      await expectLater(
+        library.checkedVideoPath({
+          ...item,
+          'path': p.join(root.path, 'note.txt'),
+        }),
+        throwsFormatException,
+      );
+      await expectLater(
+        library.checkedVideoPath({
+          ...item,
+          'path': p.join(root.path, 'other.mp4'),
+        }),
+        throwsFormatException,
+      );
+      await expectLater(
+        FileJobs(
+          library,
+        ).move([item['id'] as int], destination.path, filename: 'report.txt'),
+        throwsArgumentError,
+      );
+      expect(await File(item['path'] as String).exists(), isTrue);
+    },
+  );
+
   test('cancelled copy preserves source and does not publish', () async {
     final item = (await library.items()).single;
     late FileJobs jobs;
@@ -139,6 +256,23 @@ void main() {
     expect(await destination.list().isEmpty, isTrue);
     expect((await jobs.history()).first['state'], 'cancelled');
   });
+  test(
+    'recovery retains the source after the destination folder is disconnected',
+    () async {
+      final item = (await library.items()).single;
+      await FileJobs(
+        library,
+        checkpoint: (phase) {
+          if (phase == 'published') throw StateError('pause before cleanup');
+        },
+      ).move([item['id'] as int], destination.path, forceCopy: true);
+      await library.disconnect(destination.path);
+      await FileJobs(library).recover();
+      expect(await File(item['path'] as String).exists(), isTrue);
+      expect((await library.items()).single['path'], item['path']);
+    },
+  );
+
   test('changed destination is never trusted by recovery', () async {
     final item = (await library.items()).single;
     await FileJobs(

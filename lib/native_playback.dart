@@ -25,6 +25,8 @@ class NativePlayback implements PlaybackPort, SeekPort {
     );
     for (final property in {
       'cache': 'yes',
+      'terminal': 'no',
+      'ytdl': 'no',
       'cache-on-disk': 'no',
       'demuxer-max-bytes': '${forward * 1024 * 1024}',
       'demuxer-max-back-bytes': '${backward * 1024 * 1024}',
@@ -33,6 +35,11 @@ class NativePlayback implements PlaybackPort, SeekPort {
     }.entries) {
       await native.setProperty(property.key, property.value);
     }
+    // media_kit uses a private playlist to dispatch even one local file.
+    // Set the restriction on the selected media before mpv opens its demuxer.
+    native.onLoadHooks.add(
+      () => native.setProperty('file-local-options/access-references', 'no'),
+    );
   }
 
   @override

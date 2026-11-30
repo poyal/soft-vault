@@ -175,7 +175,9 @@ Future<void> verifyInstalledApp(
       'nfo': true,
       'ruleMove': true,
     };
-    player = Player();
+    player = Player(
+      configuration: const PlayerConfiguration(protocolWhitelist: ['file']),
+    );
     final controller = VideoController(player);
     runApp(
       MaterialApp(
@@ -197,6 +199,17 @@ Future<void> verifyInstalledApp(
       await player.stream.duration
           .firstWhere((d) => d > Duration.zero)
           .timeout(const Duration(seconds: 20));
+    final native = player.platform as NativePlayer;
+    final engine = await native.getProperty('mpv-version');
+    final version = RegExp(r'^(?:mpv )?v?(\d+)\.(\d+)\.(\d+)').firstMatch(engine);
+    if (version == null ||
+        (int.parse(version[1]!) == 0 && int.parse(version[2]!) < 41)) {
+      throw StateError('Unsupported bundled libmpv: $engine');
+    }
+    report['mpvVersion'] = engine;
+    final references = await native.getProperty('access-references');
+    if (references != 'no')
+      throw StateError('External media references remain enabled');
     await Future<void>.delayed(const Duration(milliseconds: 500));
     if (player.state.position.inSeconds < 5)
       throw StateError('Installed resume failed');
